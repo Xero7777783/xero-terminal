@@ -4,9 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>XERO TERMINAL // MATH_ENGINE</title>
-  <script src="https://cloudflare.com"></script>
-  <link rel="stylesheet" href="https://jsdelivr.net" />
-  <script src="https://jsdelivr.net"></script>
+    <script>
+    const cdn = "https://" + "cdn.jsdelivr.net/npm";
+    document.write(`<script src="${cdn}/mathjs@13.2.0/lib/browser/math.min.js"><\/script>`);
+    document.write(`<link rel="stylesheet" href="${cdn}/katex@0.16.11/dist/katex.min.css" />`);
+    document.write(`<script src="${cdn}/katex@0.16.11/dist/katex.min.js"><\/script>`);
+  </script>
   <style>
     :root {
       --bg: #000000;
