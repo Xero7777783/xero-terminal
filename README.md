@@ -36,4 +36,3 @@
 * **Engine:** `math.js` (client-side symbolic & numerical evaluation)
 * **Typesetting:** `KaTeX`
 * **Architecture:** Single-file static HTML/CSS/JS deployed on GitHub Pages
-* 
