@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>XERO TERMINAL // MATH_ENGINE</title>
+  <script src="https://cloudflare.com"></script>
+  <link rel="stylesheet" href="https://jsdelivr.net" />
+  <script src="https://jsdelivr.net"></script>
+  <style>
+    :root {
+      --bg: #000000;
+      --panel: #080808;
+      --border: #222222;
+      --text: #e5e5e5;
+      --muted: #666666;
+      --accent: #00e5ff;
+      --error: #ff4d4d;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: "JetBrains Mono", "Fira Code", Consolas, monospace;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    header {
+      border-bottom: 1px solid var(--border);
+      padding: 12px 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.85rem;
+      background: var(--panel);
+    }
+    .status { color: var(--accent); }
+    #output {
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      font-size: 0.95rem;
+      line-height: 1.5;
+    }
+    .entry-cmd { color: var(--muted); }
+    .entry-cmd span { color: var(--accent); }
+    .entry-res {
+      color: var(--text);
+      padding-left: 14px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .entry-res:hover { color: var(--accent); }
+    .copied-tag {
+      font-size: 0.72rem;
+      color: var(--accent);
+      border: 1px solid var(--accent);
+      padding: 1px 6px;
+    }
+    .error { color: var(--error); padding-left: 14px; }
+    .help-box {
+      border: 1px solid var(--border);
+      padding: 12px;
+      background: var(--panel);
+      font-size: 0.85rem;
+      color: #bbbbbb;
+    }
+    .help-box strong { color: var(--accent); }
+    #input-area {
+      border-top: 1px solid var(--border);
+      background: var(--panel);
+      padding: 12px 18px;
+    }
+    .prompt-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .prompt-label { color: var(--accent); font-weight: bold; }
+    #cmd-input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 1rem;
+    }
+    #live-preview {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-top: 6px;
+      padding-left: 102px;
+      min-height: 18px;
+    }
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 6px 18px;
+      font-size: 0.75rem;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      background: var(--bg);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>XERO TERMINAL // MATH_ENGINE v1.0</div>
+    <div class="status">STATUS: LOCAL_COMPUTE</div>
+  </header>
+
+  <div id="output">
+    <div class="help-box">
+      <strong>XERO_OS CALCULATION DECK READY.</strong><br />
+      Type any math expression, assign variables (<code>x = 12</code>), or run <code>help</code> for commands.
+    </div>
+  </div>
+
+  <div id="input-area">
+    <div class="prompt-row">
+      <span class="prompt-label">xero:calc&gt;</span>
+      <input id="cmd-input" type="text" autocomplete="off" autofocus placeholder="e.g. (15^2 + sqrt(625)) / 5" />
+    </div>
+    <div id="live-preview">[LIVE PREVIEW] Ready</div>
+  </div>
+
+  <footer>
+    <div id="var-count">[VARS: 0 ACTIVE]</div>
+    <div>[UP/DOWN: HISTORY] [CLICK RESULT: COPY]</div>
+  </footer>
+
+  <script>
+    const output = document.getElementById("output");
+    const input = document.getElementById("cmd-input");
+    const preview = document.getElementById("live-preview");
+    const varCount = document.getElementById("var-count");
+
+    let scope = {};
+    let history = [];
+    let historyIdx = -1;
+
+    function updateVarCount() {
+      const count = Object.keys(scope).filter(k => typeof scope[k] !== "function").length;
+      varCount.textContent = `[VARS: ${count} ACTIVE]`;
+    }
+
+    function appendLine(html, className = "") {
+      const div = document.createElement("div");
+      if (className) div.className = className;
+      div.innerHTML = html;
+      output.appendChild(div);
+      output.scrollTop = output.scrollHeight;
+      return div;
+    }
+
+    function appendCopyableResult(rawText, renderedHtml = null) {
+      const div = appendLine(renderedHtml || `= ${rawText}`, "entry-res");
+      div.title = "Click to copy";
+      div.addEventListener("click", () => {
+        navigator.clipboard.writeText(rawText);
+        if (!div.querySelector(".copied-tag")) {
+          const tag = document.createElement("span");
+          tag.className = "copied-tag";
+          tag.textContent = "COPIED";
+          div.appendChild(tag);
+          setTimeout(() => tag.remove(), 1200);
+        }
+      });
+    }
+
+    input.addEventListener("input", () => {
+      const val = input.value.trim();
+      if (!val || ["help", "clear", "vars"].includes(val) || val.startsWith("deriv ") || val.startsWith("base ")) {
+        preview.textContent = "[LIVE PREVIEW] Ready";
+        return;
+      }
+      try {
+        const tempScope = { ...scope };
+        const res = math.evaluate(val, tempScope);
+        if (res !== undefined && typeof res !== "function") {
+          preview.textContent = `[LIVE PREVIEW] = ${math.format(res, { precision: 10 })}`;
+        } else {
+          preview.textContent = "[LIVE PREVIEW] Ready";
+        }
+      } catch {
+        preview.textContent = "[LIVE PREVIEW] ...";
+      }
+    });
+
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        if (historyIdx > 0) {
+          historyIdx--;
+          input.value = history[historyIdx];
+        }
+        return;
+      }
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        if (historyIdx < history.length - 1) {
+          historyIdx++;
+          input.value = history[historyIdx];
+        } else {
+          historyIdx = history.length;
+          input.value = "";
+        }
+        return;
+      }
+      if (e.key !== "Enter") return;
+
+      const cmd = input.value.trim();
+      if (!cmd) return;
+
+      history.push(cmd);
+      historyIdx = history.length;
+      input.value = "";
+      preview.textContent = "[LIVE PREVIEW] Ready";
+
+      appendLine(`<span>xero:calc&gt;</span> ${cmd}`, "entry-cmd");
+
+      if (cmd === "clear") {
+        output.innerHTML = "";
+        return;
+      }
+
+      if (cmd === "help") {
+        appendLine(`
+          <div class="help-box">
+            <strong>COMMANDS:</strong><br/>
+            • <code>math expr</code> — e.g. <code>sin(pi/4) + sqrt(144)</code><br/>
+            • <code>x = 25</code> — store variables &amp; functions (<code>f(x) = x^2 + 1</code>)<br/>
+            • <code>deriv &lt;expr&gt;, &lt;var&gt;</code> — symbolic derivative (e.g. <code>deriv x^3 + 4x, x</code>)<br/>
+            • <code>base &lt;integer&gt;</code> — convert to DEC, HEX, BIN, OCT (e.g. <code>base 255</code>)<br/>
+            • <code>units</code> — e.g. <code>100 km/h to m/s</code> or <code>1024 MB to GB</code><br/>
+            • <code>vars</code> — view saved variables | <code>clear</code> — wipe terminal
+          </div>
+        `);
+        return;
+      }
+
+      if (cmd === "vars") {
+        const entries = Object.entries(scope).filter(([, v]) => typeof v !== "function");
+        if (!entries.length) {
+          appendLine("No active variables.", "entry-res");
+        } else {
+          appendLine(entries.map(([k, v]) => `${k} = ${math.format(v)}`).join(" | "), "entry-res");
+        }
+        return;
+      }
+
+      if (cmd.startsWith("base ")) {
+        const num = parseInt(cmd.slice(5).trim(), 10);
+        if (isNaN(num)) {
+          appendLine("Error: Provide a valid integer (e.g. base 255)", "error");
+        } else {
+          const formatted = `DEC: ${num}  |  HEX: 0x${num.toString(16).toUpperCase()}  |  BIN: 0b${num.toString(2)}  |  OCT: 0o${num.toString(8)}`;
+          appendCopyableResult(formatted, formatted);
+        }
+        return;
+      }
+
+      if (cmd.startsWith("deriv ")) {
+        try {
+          const parts = cmd.slice(6).split(",");
+          const expr = parts[0].trim();
+          const variable = (parts[1] || "x").trim();
+          const d = math.derivative(expr, variable);
+          const tex = katex.renderToString(`\\frac{\\partial}{\\partial ${variable}} = ${d.toTex()}`);
+          appendCopyableResult(d.toString(), tex);
+        } catch (err) {
+          appendLine(`Error: ${err.message}`, "error");
+        }
+        return;
+      }
+
+      try {
+        const result = math.evaluate(cmd, scope);
+        updateVarCount();
+        if (result === undefined) {
+          appendLine("OK", "entry-res");
+        } else if (typeof result === "function") {
+          appendLine("Function defined.", "entry-res");
+        } else {
+          const formatted = math.format(result, { precision: 12 });
+          appendCopyableResult(formatted);
+        }
+      } catch (err) {
+        appendLine(`Error: ${err.message}`, "error");
+      }
+    });
+
+    document.body.addEventListener("click", () => {
+      if (window.getSelection().toString() === "") input.focus();
+    });
+  </script>
+</body>
+</html>
